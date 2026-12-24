@@ -1,0 +1,41 @@
+.bb-telegram-table-copy {
+  position: absolute;
+  z-index: 2;
+  transform: translateY(-100%);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-style: solid;
+  border-width: 1px;
+  border-radius: 7px;
+  font: 500 12px/16px system-ui, sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.bb-telegram-table-copy::after {
+  content: attr(aria-label);
+}
+
+.bb-telegram-table-copy[data-status]::after {
+  content: attr(data-status);
+}
+
+.bb-telegram-table-copy:is(:hover, :focus-visible, [data-status], :has(+ table:hover)) {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@media (hover: none) {
+  .bb-telegram-table-copy {
+    position: static;
+    transform: none;
+    margin-bottom: 4px;
+    opacity: 1;
+    pointer-events: auto;
+  }
+}

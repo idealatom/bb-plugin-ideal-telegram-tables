@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { loadPluginApp, mountPluginContentScripts } from "@get-bb/plugin-sdk/testing/app";
+import stringWidth from "string-width";
 import { afterEach, beforeEach, expect, it } from "vitest";
 
 const orders = `<table>
@@ -93,6 +94,54 @@ it("keeps all columns and normalizes whitespace in a wide table", async () => {
   document.querySelector("button")!.click();
   expect(mounted.inspection.experimental_clipboardWrites[0].text.split("\n")[3])
     .toBe("New York │     10 │ $420 │ +5% │   0 │ 2.5%");
+});
+
+async function copyGrid(header: string[], values: string[]) {
+  document.body.innerHTML = reply(`<table>
+    <thead><tr>${header.map(text => `<th>${text}</th>`).join("")}</tr></thead>
+    <tbody><tr>${values.map(text => `<td>${text}</td>`).join("")}</tr></tbody>
+  </table>`);
+  await mount();
+  document.querySelector("button")!.click();
+  const text = mounted.inspection.experimental_clipboardWrites[0].text;
+  expect(text.match(/```/g)).toHaveLength(2);
+  expect(Math.max(...text.split("\n").map(line => stringWidth(line)))).toBeLessThanOrEqual(50);
+  return text.split("\n").slice(1, -1).join("\n");
+}
+
+it("splits the eight-column example with the region repeated in every group", async () => {
+  const text = await copyGrid(
+    ["Регион", "Визиты", "Заказы", "Выручка, ₽", "Чек, ₽", "Рост", "Возвраты", "Конверсия"],
+    ["Санкт-Петербург", "2 474", "94", "676 800", "7 200", "+8%", "2", "3,8%"],
+  );
+  const groups = text.split("\n\n");
+  expect(groups.map(group => group.split("\n")[0].split("│").map(name => name.trim()))).toEqual([
+    ["Регион", "Визиты", "Заказы", "Выручка, ₽"],
+    ["Регион", "Чек, ₽", "Рост", "Возвраты"],
+    ["Регион", "Конверсия"],
+  ]);
+  expect(groups.every(group => group.includes("Санкт-Петербург"))).toBe(true);
+});
+
+it("keeps a 50-character row together, including the separators", async () => {
+  const text = await copyGrid(["A", "B", "C"], ["a".repeat(14), "b".repeat(15), "c".repeat(15)]);
+  expect(text.split("\n")).toHaveLength(3);
+  expect(text.split("\n")[2]).toHaveLength(50);
+});
+
+it("wraps long words and emoji without dropping text or splitting a grapheme", async () => {
+  const label = "Строка " + "я".repeat(60);
+  const value = "👩‍💻".repeat(24) + "漢字";
+  const text = await copyGrid(["Имя", "Текст"], [label, value]);
+  const rows = text.split("\n").slice(2).map(line => line.split("│").map(cell => cell.trim()));
+  expect(rows.map(row => row[0]).join("")).toBe(label.replace(" ", ""));
+  expect(rows.map(row => row[1]).join("")).toBe(value);
+  expect(text.match(/👩‍💻/gu)).toHaveLength(24);
+});
+
+it("wraps a single wide column without duplicating it", async () => {
+  const text = await copyGrid(["Name"], ["a".repeat(51)]);
+  expect(text.split("\n").slice(2)).toEqual(["a".repeat(50), "a"]);
 });
 
 it("reports a failed clipboard write", async () => {

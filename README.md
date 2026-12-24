@@ -46,5 +46,6 @@ After edits, run `npm run build` and `bb plugin reload telegram-tables`.
 
 - A bb content script adds a button beside each rendered reply table, including older replies. It reads cell text at click time. Links contribute their labels. Whitespace inside a cell becomes a single space.
 - The plugin uses bb's clipboard writer. It makes no network requests and stores no chat data. As with other bb content scripts, install only code you trust.
-- Tables use monospace display widths. Emoji widths and line wrapping depend on the recipient's font and screen. Cells containing triple backticks cannot be copied safely inside the code block.
+- Each line has a budget of 50 monospace characters, including separators. Wider tables split into groups in the same code block. The first column repeats in each group so you can match rows. Long cell text wraps within the column.
+- Emoji widths and line wrapping depend on the recipient's font and screen. Narrow screens can still wrap lines. Cells containing triple backticks cannot be copied safely inside the code block.
 - The plugin depends on bb's chat markup. Changes to the message or table structure may require a plugin update.

@@ -1,8 +1,9 @@
+import { Lexer, Parser, type Tokens } from "marked";
 import stringWidth from "string-width";
 
 const fence = "```";
 const limit = 50;
-const divider = " │ ";
+const divider = "│";
 const graphemes = new Intl.Segmenter();
 const numericValue = /^[+−-]?\p{Sc}? ?\d[\d., ]*(?:[%‰]|\p{Sc})?$/u;
 
@@ -52,11 +53,10 @@ function wrap(text: string, width: number): string[] {
 }
 
 function renderGroup(rows: string[][], columns: Column[]): string {
-  const rule = columns.map(({ width }) => "─".repeat(width)).join("─┼─");
+  const rule = columns.map(({ width }) => "─".repeat(width)).join("┼");
   const lines: string[] = [];
   for (const [i, row] of rows.entries()) {
-    const total = i === rows.length - 1 && /^(?:итого|всего|total)$/i.test(row[0]);
-    if (i === 1 || (i > 1 && total)) lines.push(rule);
+    if (i === 1) lines.push(rule);
     const cells = columns.map(({ index, width }) => wrap(row[index], width));
     const height = Math.max(...cells.map(cell => cell.length));
     for (let line = 0; line < height; line++) {
@@ -70,23 +70,65 @@ function renderGroup(rows: string[][], columns: Column[]): string {
   return lines.join("\n");
 }
 
-/** Format the displayed labels, without copying link targets or Markdown syntax. */
-export function telegramTable(table: HTMLTableElement): string {
-  const rows = Array.from(table.rows, row => Array.from(row.cells, cell => {
-    const text = cell.innerText.replace(/\s+/g, " ").trim();
-    if (text.includes(fence)) throw new Error("A cell contains triple backticks.");
-    return text;
-  }));
+/** Take one snapshot of the visible labels, without link targets or Markdown. */
+export function readTable(table: HTMLTableElement) {
+  return measure(
+    Array.from(table.rows, row => Array.from(row.cells, cell => cell.innerText)),
+    Array.from(table.rows[0]?.cells ?? [], cell => cell.style.textAlign),
+  );
+}
+
+function measure(cells: string[][], alignment: (string | null)[]) {
+  const rows = cells.map(row => row.map(cell => cell.replace(/\s+/g, " ").trim()));
   const [heading, ...body] = rows;
+  if (!heading?.length || body.some(row => row.length !== heading.length)) {
+    throw new Error("The table is incomplete.");
+  }
   const columns = heading.map((_, index) => {
     const values = body.map(row => row[index]).filter(Boolean);
     return {
       index,
       width: rows.reduce((w, row) => Math.max(w, stringWidth(row[index])), 1),
-      right: table.rows[0].cells[index].style.textAlign === "right"
+      right: alignment[index] === "right"
         || (values.length > 0 && values.every(value => numericValue.test(value))),
     };
   });
+  return { columns, rows };
+}
+
+type Table = ReturnType<typeof measure>;
+
+// bb provides the selected Markdown, including any partial tables. Keep
+// prose and fenced examples verbatim. Only turn actual GFM tables into grids.
+export function selectionParts(markdown: string): (string | Table)[] {
+  const tokens = Lexer.lex(markdown);
+  if (!tokens.some(token => token.type === "table")) return [markdown];
+  const parser = new Parser();
+  const label = (cell: Tokens.TableCell) => parser.parseInline(cell.tokens, parser.textRenderer);
+  const parts: (string | Table)[] = [];
+  let text = "";
+  function flush() {
+    const block = text.replace(/^\n+|\n+$/g, "");
+    if (block) parts.push(block);
+    text = "";
+  }
+  for (const token of tokens) {
+    if (token.type !== "table") {
+      text += token.raw;
+      continue;
+    }
+    flush();
+    const table = token as Tokens.Table;
+    parts.push(measure([table.header, ...table.rows].map(row => row.map(label)), table.align));
+  }
+  flush();
+  return parts;
+}
+
+export function telegramTable({ rows, columns }: Table): string {
+  if (rows.some(row => row.some(text => text.includes(fence)))) {
+    throw new Error("A cell contains triple backticks.");
+  }
   const groups = groupColumns(columns).map(group => renderGroup(rows, group));
   return [fence, groups.join("\n\n"), fence].join("\n");
 }

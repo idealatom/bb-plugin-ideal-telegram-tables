@@ -1,8 +1,6 @@
 .bb-telegram-table-copy {
-  position: absolute;
-  z-index: 2;
-  transform: translateY(-100%);
-  display: inline-flex;
+  display: flex;
+  margin-bottom: 6px;
   align-items: center;
   gap: 5px;
   padding: 4px 8px;
@@ -13,8 +11,7 @@
   white-space: nowrap;
   cursor: pointer;
   user-select: none;
-  opacity: 0;
-  pointer-events: none;
+  opacity: 0.8;
 }
 
 .bb-telegram-table-copy::after {
@@ -25,17 +22,6 @@
   content: attr(data-status);
 }
 
-.bb-telegram-table-copy:is(:hover, :focus-visible, [data-status], :has(+ table:hover)) {
+.bb-telegram-table-copy:is(:hover, :focus-visible, [data-status]) {
   opacity: 1;
-  pointer-events: auto;
-}
-
-@media (hover: none) {
-  .bb-telegram-table-copy {
-    position: static;
-    transform: none;
-    margin-bottom: 4px;
-    opacity: 1;
-    pointer-events: auto;
-  }
 }

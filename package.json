@@ -1,8 +1,16 @@
 {
   "name": "bb-plugin-telegram-tables",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
+  "keywords": [
+    "bb-plugin",
+    "telegram",
+    "tables",
+    "clipboard",
+    "markdown",
+    "macos"
+  ],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/idealatom/bb-plugin-telegram-tables.git"
@@ -13,20 +21,27 @@
   },
   "bb": {
     "name": "Telegram Tables",
-    "description": "Copy one table from a chat reply as an aligned code block for Telegram.",
-    "branding": { "icon": "Table" },
+    "description": "Copy a chat table or a Markdown selection for Telegram. Keep wide tables aligned, or paste a native table on Mac with Premium.",
+    "branding": {
+      "icon": "Table"
+    },
     "server": "./server.ts",
     "app": "./app.tsx",
     "skills": []
   },
-  "bbMarketplace": { "category": "thread-content" },
+  "bbMarketplace": {
+    "category": "thread-content",
+    "screenshots": ["./screenshots/table.png", "./screenshots/selection.png", "./screenshots/formats.png"]
+  },
   "scripts": {
     "build": "bb plugin build",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "string-width": "^8.1.0"
+    "marked": "^18.4.4",
+    "string-width": "^8.1.0",
+    "zod": "^4.6.5"
   },
   "devDependencies": {
     "@get-bb/plugin-sdk": "0.6.255",

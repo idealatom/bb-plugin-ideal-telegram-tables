@@ -1,26 +1,60 @@
 # Telegram Tables for bb
 
-Hover over a Markdown table in an assistant reply, click **Copy for Telegram**,
-then paste into Telegram. The table stays as it was in bb. Only that table
-goes to the clipboard, including the triple backticks Telegram uses for a code block.
+**Copy for Telegram** above a table in an assistant reply copies just that table.
+**Copy Markdown** in the text selection menu copies part of a reply, including
+multiple tables and the Markdown between them. Paste the result into Telegram.
 
-| City | Orders | Growth |
-| --- | ---: | ---: |
-| London | 128 | +15% |
-| Tokyo | 94 | +8% |
-| Dublin | 37 | −3% |
+![A selection containing two tables and a sentence in bb](screenshots/selection.png)
 
-The clipboard contains
+## Copy format
+
+Open **Plugins → Installed plugins → Telegram Tables → Settings → Copy format**.
+The setting applies to both buttons. A selection without a table always copies
+as Markdown text. The plugin never checks your Telegram subscription.
+
+### Standard (default)
+
+Works with a free Telegram account. The clipboard includes the triple backticks.
 
 ````text
 ```
-City   │ Orders │ Growth
-───────┼────────┼───────
-London │    128 │   +15%
-Tokyo  │     94 │    +8%
-Dublin │     37 │    −3%
+City  │Orders│Growth
+──────┼──────┼──────
+London│   128│  +15%
+Tokyo │    94│   +8%
+Dublin│    37│   −3%
 ```
 ````
+
+Lines have a budget of 50 monospace characters, including separators.
+Wide tables split into column groups in one code block. Each group repeats
+the first column. Long cells wrap. Emoji widths and line breaks can vary
+by device. A cell containing triple backticks cannot go inside this code block.
+
+### Premium (experimental)
+
+Requires a Telegram Premium subscription, [Telegram for macOS](https://macos.telegram.org/)
+with its rich text editor, and local bb on the same Mac. Paste into the rich
+text editor. Each table stays whole, up to 20 columns and 500 rows including
+the header. Telegram Desktop, other platforms and remote bb sessions are
+unsupported.
+
+The plugin uses a private Telegram clipboard format. We've checked the
+clipboard data against Telegram's document decoder. Pasting with a Premium
+account still needs confirmation. Other apps may paste the plain-text
+representation with tab-separated cells.
+
+## What gets copied
+
+- The table button reads visible cell labels when clicked. The selection action
+  uses bb's Markdown for the highlighted passage. It formats top-level Markdown
+  tables, keeps fenced examples intact and leaves surrounding Markdown as text.
+- Standard uses bb's clipboard writer. For Premium selections with tables,
+  the plugin passes the selected content to the local bb server. It uses
+  macOS AppKit through `osascript`, with the content passed over standard input.
+  The plugin stores no chat content and contacts no external service.
+- The table button depends on bb's rendered chat markup. The selection action
+  uses bb's message action API. Both may need updates if bb changes.
 
 ## Install
 
@@ -41,11 +75,3 @@ bb plugin install .
 ```
 
 After edits, run `npm run build` and `bb plugin reload telegram-tables`.
-
-## How it works
-
-- A bb content script adds a button beside each rendered reply table, including older replies. It reads cell text at click time. Links contribute their labels. Whitespace inside a cell becomes a single space.
-- The plugin uses bb's clipboard writer. It makes no network requests and stores no chat data. As with other bb content scripts, install only code you trust.
-- Each line has a budget of 50 monospace characters, including separators. Wider tables split into groups in the same code block. The first column repeats in each group so you can match rows. Long cell text wraps within the column.
-- Emoji widths and line wrapping depend on the recipient's font and screen. Narrow screens can still wrap lines. Cells containing triple backticks cannot be copied safely inside the code block.
-- The plugin depends on bb's chat markup. Changes to the message or table structure may require a plugin update.

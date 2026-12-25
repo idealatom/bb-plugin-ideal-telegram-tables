@@ -111,7 +111,7 @@ async function copyGrid(header: string[], values: string[]) {
   document.querySelector("button")!.click();
   const text = mounted.inspection.experimental_clipboardWrites[0].text;
   expect(text.match(/```/g)).toHaveLength(2);
-  expect(Math.max(...text.split("\n").map(line => stringWidth(line)))).toBeLessThanOrEqual(50);
+  expect(Math.max(...text.split("\n").map(line => stringWidth(line)))).toBeLessThanOrEqual(34);
   return text.split("\n").slice(1, -1).join("\n");
 }
 
@@ -122,16 +122,18 @@ it("splits the eight-column example with the region repeated in every group", as
   );
   const groups = text.split("\n\n");
   expect(groups.map(group => group.split("\n")[0].split("│").map(name => name.trim()))).toEqual([
-    ["Регион", "Визиты", "Заказы", "Выручка, ₽", "Чек, ₽"],
-    ["Регион", "Рост", "Возвраты", "Конверсия"],
+    ["Регион", "Визиты", "Заказы"],
+    ["Регион", "Выручка, ₽", "Чек, ₽"],
+    ["Регион", "Рост", "Возвраты"],
+    ["Регион", "Конверсия"],
   ]);
   expect(groups.every(group => group.includes("Санкт-Петербург"))).toBe(true);
 });
 
-it("keeps a 50-character row together, including the separators", async () => {
-  const text = await copyGrid(["A", "B", "C"], ["a".repeat(16), "b".repeat(16), "c".repeat(16)]);
+it("keeps a 34-character row together, including the separators", async () => {
+  const text = await copyGrid(["A", "B", "C"], ["a".repeat(12), "b".repeat(10), "c".repeat(10)]);
   expect(text.split("\n")).toHaveLength(3);
-  expect(text.split("\n")[2]).toHaveLength(50);
+  expect(text.split("\n")[2]).toHaveLength(34);
 });
 
 it("wraps long words and emoji without dropping text or splitting a grapheme", async () => {
@@ -145,8 +147,8 @@ it("wraps long words and emoji without dropping text or splitting a grapheme", a
 });
 
 it("wraps a single wide column without duplicating it", async () => {
-  const text = await copyGrid(["Name"], ["a".repeat(51)]);
-  expect(text.split("\n").slice(2)).toEqual(["a".repeat(50), "a"]);
+  const text = await copyGrid(["Name"], ["a".repeat(35)]);
+  expect(text.split("\n").slice(2)).toEqual(["a".repeat(34), "a"]);
 });
 
 it("reports a failed clipboard write", async () => {

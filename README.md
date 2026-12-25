@@ -27,7 +27,7 @@ Dublin│    37│   −3%
 ```
 ````
 
-Lines have a budget of 50 monospace characters, including separators.
+Lines have a budget of 34 monospace characters, including separators.
 Wide tables split into column groups in one code block. Each group repeats
 the first column. Long cells wrap. Emoji widths and line breaks can vary
 by device. A cell containing triple backticks cannot go inside this code block.

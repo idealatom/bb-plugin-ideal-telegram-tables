@@ -2,7 +2,8 @@ import { Lexer, Parser, type Tokens } from "marked";
 import stringWidth from "string-width";
 
 const fence = "```";
-const limit = 50;
+// A narrow Telegram bubble can wrap even a 35–40 character code line.
+const limit = 34;
 const divider = "│";
 const graphemes = new Intl.Segmenter();
 const numericValue = /^[+−-]?\p{Sc}? ?\d[\d., ]*(?:[%‰]|\p{Sc})?$/u;

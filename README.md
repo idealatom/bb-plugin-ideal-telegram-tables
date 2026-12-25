@@ -1,6 +1,7 @@
 # Telegram Tables for bb
 
-**Copy for Telegram** above a table in an assistant reply copies just that table.
+Hover over a table in an assistant reply and click **Copy for Telegram** on
+the left. In narrow panes the button shows a paper plane icon.
 **Copy Markdown** in the text selection menu copies part of a reply, including
 multiple tables and the Markdown between them. Paste the result into Telegram.
 

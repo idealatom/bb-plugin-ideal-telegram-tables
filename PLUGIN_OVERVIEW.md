@@ -1,4 +1,4 @@
-Click **Copy for Telegram** above a table in an assistant reply, then paste it into Telegram. To share a larger passage, select it and choose **Copy Markdown** in the selection menu. You can include several tables and the text between them. Text outside tables keeps its Markdown syntax. The original reply stays in place.
+Hover over a table in an assistant reply and click **Copy for Telegram** on the left. In narrow panes look for the paper plane icon. To share a larger passage, select it and choose **Copy Markdown** in the selection menu. You can include several tables and the text between them. Text outside tables keeps its Markdown syntax. The original reply stays in place.
 
 ## Choose a format
 

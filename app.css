@@ -1,6 +1,8 @@
 .bb-telegram-table-copy {
+  position: absolute;
+  z-index: 2;
+  transform: translate(-100%, 2px);
   display: flex;
-  margin-bottom: 6px;
   align-items: center;
   gap: 5px;
   padding: 4px 8px;
@@ -11,7 +13,8 @@
   white-space: nowrap;
   cursor: pointer;
   user-select: none;
-  opacity: 0.8;
+  opacity: 0;
+  pointer-events: none;
 }
 
 .bb-telegram-table-copy::after {
@@ -22,6 +25,26 @@
   content: attr(data-status);
 }
 
-.bb-telegram-table-copy:is(:hover, :focus-visible, [data-status]) {
+.bb-telegram-table-copy:is(:hover, :focus-visible, :has(+ table:hover)) {
   opacity: 1;
+  pointer-events: auto;
+}
+
+/* bb allows 1100px for a wide table, with as little as 16px in each margin. */
+@container (width < 1510px) {
+  .bb-telegram-table-copy {
+    padding-inline: 0;
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+  }
+  .bb-telegram-table-copy::after {
+    content: none;
+  }
+  .bb-telegram-table-copy[data-status]::after {
+    position: absolute;
+    left: 100%;
+    background: var(--card);
+    padding: 4px;
+  }
 }

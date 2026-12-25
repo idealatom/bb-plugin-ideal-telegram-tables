@@ -61,6 +61,7 @@ function TelegramButtons() {
       button.className = buttonClass + " bg-card text-foreground border-border shadow-sm";
       button.type = "button";
       button.ariaLabel = format === "premium" ? "Copy for Telegram Premium" : "Copy for Telegram";
+      button.title = button.ariaLabel;
       button.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none"
         stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
         <path d="M21 3 3 10l7 3 4 8zM10 13 21 3"/></svg>`;

@@ -1,45 +1,64 @@
-import { useCallback, useEffect } from "react";
+import { useEffect } from "react";
 import {
   definePluginApp, experimental_copyToClipboard as copy, experimental_showErrorToast,
-  experimental_MESSAGE_ACTION_GROUPS, experimental_usePluginId, useRpc, useSettings,
+  experimental_usePluginId, useRpc, useSettings,
 } from "@get-bb/plugin-sdk/app";
 import { readTable, selectionParts, telegramTable } from "./format";
 import type { rpcContract } from "./server";
 import "./app.css";
 
-const selector = '[data-message-column="assistant"] [data-markdown-preview] table';
+const reply = '[data-message-column="assistant"] [data-markdown-preview]';
+const selector = reply + " table";
 const buttonClass = "bb-telegram-table-copy";
 
-function useCopy() {
-  const format = useSettings().values?.copyFormat;
+function TelegramTables() {
+  const { values } = useSettings();
+  const format = values?.copyFormat;
+  const autoFormat = values?.autoFormatTables;
   const rpc = useRpc<typeof rpcContract>();
-  const write = useCallback(async (source: string | HTMLTableElement) => {
-    try {
-      const parts = typeof source === "string" ? selectionParts(source) : [readTable(source)];
-      if (format === "premium" && parts.some(part => typeof part !== "string")) {
-        if (!["127.0.0.1", "localhost", "[::1]"].includes(location.hostname)) {
-          throw new Error("Premium requires bb running locally on this Mac.");
-        }
-        await rpc.call("copyPremium", parts);
-      } else {
-        const text = parts.map(part => typeof part === "string" ? part : telegramTable(part)).join("\n\n");
-        if (!await copy({ text })) throw new Error("Could not write to the clipboard.");
-      }
-      return true;
-    } catch (error) {
-      experimental_showErrorToast({ error, fallbackMessage: "Could not copy to the clipboard" });
-      return false;
-    }
-  }, [format, rpc]);
-  return { format, write };
-}
-
-function TelegramButtons() {
-  const { format, write } = useCopy();
   const pluginId = experimental_usePluginId();
 
   useEffect(() => {
     if (format !== "standard" && format !== "premium") return;
+
+    async function write(source: HTMLTableElement | DataTransfer) {
+      try {
+        const fromButton = source instanceof HTMLTableElement;
+        const parts = fromButton ? [readTable(source)] : selectionParts(source.getData("text/plain"));
+        if (!parts.some(part => typeof part !== "string")) return false;
+        if (format === "premium") {
+          if (!["127.0.0.1", "localhost", "[::1]"].includes(location.hostname)) {
+            throw new Error("Premium requires bb running locally on this Mac.");
+          }
+          if (!fromButton) source.clearData();
+          await rpc.call("copyPremium", parts);
+        } else {
+          const text = parts.map(part => typeof part === "string" ? part : telegramTable(part)).join("\n\n");
+          if (fromButton) {
+            if (!await copy({ text })) throw new Error("Could not write to the clipboard.");
+          } else {
+            // A copy event is writable only synchronously. Drop the original
+            // HTML so rich-text clients don't paste the unformatted table.
+            source.clearData();
+            source.setData("text/plain", text);
+          }
+        }
+        return true;
+      } catch (error) {
+        experimental_showErrorToast({ error, fallbackMessage: "Could not copy to the clipboard" });
+        return false;
+      }
+    }
+
+    // bb has already put the selected Markdown and HTML into the event
+    // when it bubbles to window. Never read the system clipboard.
+    function onCopy(event: ClipboardEvent) {
+      if (!event.isTrusted || !event.defaultPrevented || !event.clipboardData) return;
+      if (!(event.target instanceof Element) || !event.target.closest(reply)) return;
+      if (!event.clipboardData.getData("text/html").includes("<table")) return;
+      void write(event.clipboardData);
+    }
+
     const timers = new Set<number>();
     const observer = new MutationObserver(records => {
       for (const record of records) {
@@ -82,29 +101,17 @@ function TelegramButtons() {
 
     document.querySelectorAll(selector).forEach(decorate);
     observer.observe(document.body, { subtree: true, childList: true });
+    if (autoFormat) window.addEventListener("copy", onCopy);
     return () => {
+      window.removeEventListener("copy", onCopy);
       observer.disconnect();
       timers.forEach(timer => window.clearTimeout(timer));
       document.querySelectorAll("." + buttonClass).forEach(button => button.remove());
     };
-  }, [format, pluginId, write]);
+  }, [format, autoFormat, pluginId, rpc]);
   return null;
 }
 
 export default definePluginApp(app => {
-  app.slots.experimental_appOverlay({ id: "telegram-tables", component: TelegramButtons });
-  app.slots.messageAction({
-    id: "copy-markdown", title: "Copy Markdown", icon: "Copy",
-    experimental_group: experimental_MESSAGE_ACTION_GROUPS.copy,
-    experimental_useData: useCopy,
-    experimental_selectionItem({ data, selection }) {
-      if (!data.format || !selection.markdown) return null;
-      return {
-        label: "Copy Markdown",
-        async run({ confirm }) {
-          if (await data.write(selection.markdown)) confirm();
-        },
-      };
-    },
-  });
+  app.slots.experimental_appOverlay({ id: "telegram-tables", component: TelegramTables });
 });

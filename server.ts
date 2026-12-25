@@ -17,6 +17,12 @@ export const rpcContract = defineRpcContract({
 
 export default function telegramTables(bb: BbPluginApi) {
   const settings = bb.settings.define({
+    autoFormatTables: {
+      type: "boolean",
+      label: "Format tables on copy",
+      description: "Use the Telegram format when you copy a selection with a table from an assistant reply (⌘C or Ctrl+C).",
+      default: true,
+    },
     copyFormat: {
       type: "select",
       label: "Copy format",

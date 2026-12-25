@@ -1,10 +1,12 @@
-Hover over a table in an assistant reply and click **Copy for Telegram** on the left. In narrow panes look for the paper plane icon. To share a larger passage, select it and choose **Copy Markdown** in the selection menu. You can include several tables and the text between them. Text outside tables keeps its Markdown syntax. The original reply stays in place.
+Select part of an assistant reply, press **⌘C** or **Ctrl+C** and paste into Telegram. You can include several tables and the text between them. Text outside tables keeps its Markdown syntax. Selections without tables copy as usual.
+
+**Format tables on copy** is on by default. It applies wherever you paste. Turn it off in **Telegram Tables → Settings** to keep bb's original clipboard formats. You can still hover over a table and use **Copy for Telegram** on the left. In narrow panes look for the paper plane icon.
 
 ## Choose a format
 
-Open **Telegram Tables → Settings → Copy format**. Both buttons use the same setting.
+**Copy format** applies to regular copying and the hover button.
 
 - **Standard** works with a free Telegram account and is the default. It aligns columns in a code block, wraps long cells and splits wide tables into groups up to 34 characters across. Each group repeats the first column. Narrow screens may wrap further.
 - **Premium** is experimental. It copies each table in one piece for the rich text editor in **Telegram for macOS**. It requires a paid Telegram Premium account, the native Mac app and bb running locally on the same Mac. Telegram Desktop and remote bb sessions are unsupported. The clipboard format is private and may change.
 
-The plugin only copies when you click. It uses bb’s clipboard service or the local macOS clipboard and never sends a Telegram message.
+The plugin works with the current copy event or the table you click. It never reads your system clipboard or sends a Telegram message.

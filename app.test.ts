@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
-import { selectionParts, telegramTable } from "./format";
+import { selectionParts } from "./format";
 import { makeDocument } from "./premium";
 import stringWidth from "string-width";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const orders = `<table>
   <thead><tr><th>Город</th><th>Заказы</th><th>Рост</th></tr></thead>
@@ -23,10 +23,10 @@ function reply(table: string) {
 
 const app = await loadPluginApp(() => import("./app"));
 let mounted: ReturnType<typeof renderSlot>;
-function mount(success = true, copyFormat = "standard") {
+function mount(success = true, copyFormat = "standard", autoFormatTables = true) {
   mounted = renderSlot(app.appOverlays[0], {}, {
     pluginId: "telegram-tables",
-    settings: { copyFormat },
+    settings: { copyFormat, autoFormatTables },
     rpc: { copyPremium() {
       if (!success) throw new Error("Cannot write");
       return null;
@@ -44,6 +44,7 @@ beforeEach(() => {
 
 afterEach(() => {
   mounted.lifecycle.unmount();
+  vi.restoreAllMocks();
   document.body.replaceChildren();
 });
 
@@ -189,16 +190,66 @@ it("passes a complete table to Premium and leaves the ordinary clipboard writer 
 
 const mdTable = "| Name | Orders |\n| --- | ---: |\n| [**A**](https://example.org) | 12 |\n| B \\| C | 4 |";
 
+// jsdom cannot dispatch trusted clipboard events. Feed the registered
+// listener the two formats bb has already written by the bubble phase.
+function mountCopy(format = "standard", enabled = true) {
+  document.body.innerHTML = reply(orders);
+  const listeners = vi.spyOn(window, "addEventListener");
+  mount(true, format, enabled);
+  const listener = listeners.mock.calls.find(([type]) => type === "copy")?.[1];
+  return (markdown: string, html = orders, target: Element = document.querySelector("td")!) => {
+    const data = new Map([["text/plain", markdown], ["text/html", html]]);
+    if (typeof listener === "function") listener.call(window, {
+      target, isTrusted: true, defaultPrevented: true,
+      clipboardData: {
+        getData: (key: string) => data.get(key) ?? "",
+        setData: (key: string, value: string) => data.set(key, value),
+        clearData: () => data.clear(),
+      },
+    } as unknown as ClipboardEvent);
+    return data;
+  };
+}
+
+it("rewrites the copy event synchronously and removes the original rich table", () => {
+  const copy = mountCopy();
+  const data = copy(`**Intro**\n\n${mdTable}\n\nMiddle\n\n${mdTable}\n\nEnd`);
+  const grid = ["```", "Name │Orders", "─────┼──────", "A    │    12", "B | C│     4", "```"].join("\n");
+  expect([...data]).toEqual([["text/plain", ["**Intro**", grid, "Middle", grid, "End"].join("\n\n")]]);
+  expect(mounted.inspection.experimental_clipboardWrites).toEqual([]);
+  expect(app.messageActions).toHaveLength(0);
+});
+
+it("leaves ordinary text, literal code examples and other parts of bb alone", () => {
+  const copy = mountCopy();
+  expect(copy("**Text**", "<b>Text</b>").get("text/html")).toBe("<b>Text</b>");
+  expect(copy(mdTable, "<pre>Example</pre>").get("text/plain")).toBe(mdTable);
+  expect(copy(mdTable, orders, document.body).get("text/plain")).toBe(mdTable);
+});
+
+it("leaves bb copy intact when disabled while keeping the table button", () => {
+  const copy = mountCopy("standard", false);
+  expect([...copy(mdTable)]).toEqual([["text/plain", mdTable], ["text/html", orders]]);
+  document.querySelector("button")!.click();
+  expect(mounted.inspection.experimental_clipboardWrites).toHaveLength(1);
+});
+
+it("sends mixed selections through the Premium writer only when they contain a table", () => {
+  const copy = mountCopy("premium");
+  copy("Only text", "<p>Only text</p>");
+  expect(copy(`Intro\n\n${mdTable}\n\nEnd`).size).toBe(0);
+  expect(mounted.inspection.rpcCalls).toMatchObject([{
+    method: "copyPremium", input: ["Intro", { rows: [["Name", "Orders"], ["A", "12"], ["B | C", "4"]] }, "End"],
+  }]);
+});
+
 it("copies Markdown text, lists and fenced examples unchanged", () => {
   const source = "**Selection**\n\n- Item\n\n```md\n" + mdTable + "\n```";
   expect(selectionParts(source)).toEqual([source]);
 });
 
-it("formats selected tables like the button and keeps surrounding Markdown in order", () => {
+it("keeps text and tables in order in the native Premium document", () => {
   const parts = selectionParts(`Intro\n\n${mdTable}\n\n**Middle**\n\n${mdTable}\n\nEnd`);
-  const table = ["```", "Name │Orders", "─────┼──────", "A    │    12", "B | C│     4", "```"].join("\n");
-  expect(parts.map(part => typeof part === "string" ? part : telegramTable(part)))
-    .toEqual(["Intro", table, "**Middle**", table, "End"]);
   const native = makeDocument(parts);
   expect(native.blocks.map(block => block.type)).toEqual(["paragraph", "table", "paragraph", "table", "paragraph"]);
   expect(native.blocks[2].value).toMatchObject({ runs: [{ text: "**Middle**" }] });

@@ -1,17 +1,21 @@
 # Telegram Tables for bb
 
-Hover over a table in an assistant reply and click **Copy for Telegram** on
-the left. In narrow panes the button shows a paper plane icon.
-**Copy Markdown** in the text selection menu copies part of a reply, including
-multiple tables and the Markdown between them. Paste the result into Telegram.
+Select part of an assistant reply and press **⌘C** or **Ctrl+C**. Tables in
+the selection are formatted for Telegram. The surrounding text keeps its
+Markdown syntax. Paste the result into Telegram.
 
-![A selection containing two tables and a sentence in bb](screenshots/selection.png)
+![A selection containing a heading, a table and the total in bb](screenshots/selection.png)
 
-## Copy format
+## Settings
 
-Open **Plugins → Installed plugins → Telegram Tables → Settings → Copy format**.
-The setting applies to both buttons. A selection without a table always copies
-as Markdown text. The plugin never checks your Telegram subscription.
+Open **Plugins → Installed plugins → Telegram Tables → Settings**.
+
+- **Format tables on copy** is on by default. It affects selections with
+  tables regardless of where you paste. Switch it off for bb's usual copy.
+  Selections without tables are always left alone.
+- **Copy format** applies to both regular selection copying and the
+  **Copy for Telegram** button. The button remains available on hover even
+  with automatic formatting off. Narrow panes show a paper plane icon.
 
 ### Standard (default)
 
@@ -47,15 +51,16 @@ representation with tab-separated cells.
 
 ## What gets copied
 
-- The table button reads visible cell labels when clicked. The selection action
-  uses bb's Markdown for the highlighted passage. It formats top-level Markdown
-  tables, keeps fenced examples intact and leaves surrounding Markdown as text.
-- Standard uses bb's clipboard writer. For Premium selections with tables,
+- The table button reads visible cell labels when clicked. For regular copying,
+  the plugin uses bb's Markdown and HTML from the current copy event. It formats
+  top-level tables and keeps fenced examples intact. It never reads the system clipboard.
+- Standard writes plain text for selections with tables so rich-text apps
+  use the Telegram version. For Premium selections with tables,
   the plugin passes the selected content to the local bb server. It uses
   macOS AppKit through `osascript`, with the content passed over standard input.
   The plugin stores no chat content and contacts no external service.
-- The table button depends on bb's rendered chat markup. The selection action
-  uses bb's message action API. Both may need updates if bb changes.
+- The plugin depends on bb's chat markup and copy event formats. Changes to
+  either may require a plugin update.
 
 ## Install
 

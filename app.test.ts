@@ -23,6 +23,7 @@ function reply(table: string) {
 
 const app = await loadPluginApp(() => import("./app"));
 let mounted: ReturnType<typeof renderSlot>;
+let resize: (targets: { target: Element }[]) => void;
 function mount(success = true, copyFormat = "standard", autoFormatTables = true) {
   mounted = renderSlot(app.appOverlays[0], {}, {
     pluginId: "telegram-tables",
@@ -36,16 +37,44 @@ function mount(success = true, copyFormat = "standard", autoFormatTables = true)
 }
 
 beforeEach(() => {
-  // jsdom has no layout engine. These fixtures only have visible text.
+  // jsdom has no layout engine. Deliver resize notifications explicitly.
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(callback: typeof resize) { resize = callback; }
+    observe() {}
+    disconnect() {}
+  });
   Object.defineProperty(HTMLTableCellElement.prototype, "innerText", {
     configurable: true, get() { return this.textContent; },
   });
 });
 
 afterEach(() => {
-  mounted.lifecycle.unmount();
+  mounted?.lifecycle.unmount();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
   document.body.replaceChildren();
+});
+
+it("keeps the label at the visible right edge as the pane narrows", () => {
+  document.body.innerHTML = reply(orders);
+  mount();
+  const button = document.querySelector("button")!;
+  const table = document.querySelector("table")!;
+  const pane = table.closest("[data-wide-block]")!;
+  const scroller = table.parentElement!;
+  Object.defineProperty(button, "offsetWidth", { value: 149 });
+  Object.defineProperty(scroller, "clientWidth", { get: () => pane.getBoundingClientRect().width });
+  vi.spyOn(table, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 434, 211));
+  const bounds = vi.spyOn(pane, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 680, 211));
+  resize([{ target: table }]);
+  expect(button.ariaLabel).toBe("Copy to Telegram");
+  expect(button.style.getPropertyValue("--copy-edge")).toBe("434px");
+  expect(button.hasAttribute("data-above")).toBe(false);
+  bounds.mockReturnValue(new DOMRect(0, 0, 390, 211));
+  resize([{ target: pane }]);
+  expect(button.style.getPropertyValue("--copy-edge")).toBe("390px");
+  expect(button.hasAttribute("data-above")).toBe(true);
+  expect(button.ariaLabel).toBe("Copy to Telegram");
 });
 
 it("copies only the selected reply table, with Telegram fences and a total", async () => {

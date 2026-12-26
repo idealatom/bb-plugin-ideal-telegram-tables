@@ -11,6 +11,19 @@ const reply = '[data-message-column="assistant"] [data-markdown-preview]';
 const selector = reply + " table";
 const buttonClass = "bb-telegram-table-copy";
 
+// The table may scroll horizontally. Anchor the control to its visible edge.
+function positionButton(table: HTMLTableElement) {
+  const button = table.previousElementSibling;
+  if (!(button instanceof HTMLButtonElement) || !button.classList.contains(buttonClass)) return;
+  const scroller = table.parentElement!;
+  const pane = table.closest("[data-wide-block]") ?? scroller;
+  const edge = Math.min(table.getBoundingClientRect().width, scroller.clientWidth);
+  const available = pane.getBoundingClientRect().right - scroller.getBoundingClientRect().left;
+  const above = edge + 8 + button.offsetWidth > available;
+  button.style.setProperty("--copy-edge", (above ? available : edge) + "px");
+  button.toggleAttribute("data-above", above);
+}
+
 function TelegramTables() {
   const { values } = useSettings();
   const format = values?.copyFormat;
@@ -60,6 +73,12 @@ function TelegramTables() {
     }
 
     const timers = new Set<number>();
+    const sizes = new ResizeObserver(entries => {
+      for (const { target } of entries) {
+        const table = target instanceof HTMLTableElement ? target : target.querySelector("table");
+        if (table) positionButton(table);
+      }
+    });
     const observer = new MutationObserver(records => {
       for (const record of records) {
         const previous = record.previousSibling;
@@ -74,24 +93,28 @@ function TelegramTables() {
     });
 
     function decorate(table: Element) {
+      sizes.observe(table);
+      sizes.observe(table.closest("[data-wide-block]") ?? table.parentElement!);
       if (table.previousElementSibling?.classList.contains(buttonClass)) return;
       const button = document.createElement("button");
       button.dataset.bbPlugin = pluginId;
-      button.className = buttonClass + " bg-card text-foreground border-border shadow-sm";
+      button.className = buttonClass;
       button.type = "button";
-      button.ariaLabel = format === "premium" ? "Copy for Telegram Premium" : "Copy for Telegram";
-      button.title = button.ariaLabel;
-      button.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none"
-        stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+      button.ariaLabel = "Copy to Telegram";
+      if (format === "premium") button.title = "Copy a native Telegram Premium table";
+      button.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none"
+        stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M21 3 3 10l7 3 4 8zM10 13 21 3"/></svg>`;
       button.onclick = async () => {
         const current = button.nextElementSibling;
         if (!(current instanceof HTMLTableElement) || button.dataset.status) return;
+        button.style.width = button.offsetWidth + "px";
         button.dataset.status = "Copying…";
         button.dataset.status = await write(current) ? "Copied!" : "Copy failed";
         if (!button.isConnected) return;
         const timer = window.setTimeout(() => {
           delete button.dataset.status;
+          button.style.removeProperty("width");
           timers.delete(timer);
         }, 1600);
         timers.add(timer);
@@ -104,6 +127,7 @@ function TelegramTables() {
     if (autoFormat) window.addEventListener("copy", onCopy);
     return () => {
       window.removeEventListener("copy", onCopy);
+      sizes.disconnect();
       observer.disconnect();
       timers.forEach(timer => window.clearTimeout(timer));
       document.querySelectorAll("." + buttonClass).forEach(button => button.remove());

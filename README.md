@@ -13,9 +13,9 @@ Open **Plugins → Installed plugins → Telegram Tables → Settings**.
 - **Format tables on copy** is on by default. It affects selections with
   tables regardless of where you paste. Switch it off for bb's usual copy.
   Selections without tables are always left alone.
-- **Copy format** applies to both regular selection copying and the
-  **Copy for Telegram** button. The button remains available on hover even
-  with automatic formatting off. Narrow panes show a paper plane icon.
+- **Copy format** applies to regular copying and the **Copy to Telegram**
+  button. Hover over a table to see the button beside its header on the
+  right, or above it in narrow panes. It works even with automatic formatting off.
 
 ### Standard (default)
 

@@ -1,8 +1,9 @@
 # Telegram Tables for bb
 
-Select part of an assistant reply and press **⌘C** or **Ctrl+C**. Tables in
-the selection are formatted for Telegram. The surrounding text keeps its
-Markdown syntax. Paste the result into Telegram.
+Select part of an assistant reply, or of a Markdown file open in the side
+panel, and press **⌘C** or **Ctrl+C**. Tables in the selection are formatted
+for Telegram. The surrounding text keeps its Markdown syntax. Paste the result
+into Telegram.
 
 ![A selection containing a heading, a table and the total in bb](screenshots/selection.png)
 
@@ -59,8 +60,9 @@ representation with tab-separated cells.
   the plugin passes the selected content to the local bb server. It uses
   macOS AppKit through `osascript`, with the content passed over standard input.
   The plugin stores no chat content and contacts no external service.
-- The plugin depends on bb's chat markup and copy event formats. Changes to
-  either may require a plugin update.
+- In a file, the plugin works in the rendered preview, not in the source view.
+- The plugin depends on bb's chat and file preview markup and copy event
+  formats. Changes to these may require a plugin update.
 
 ## Install
 

@@ -21,6 +21,13 @@ function reply(table: string) {
   </div></div>`;
 }
 
+// bb nests two marked containers around a Markdown file in the side panel.
+function file(table: string) {
+  return `<div data-file-preview-scroll-container><div data-file-preview-scroll-container>
+    <div data-markdown-preview><div data-wide-block="content"><div class="overflow-x-auto">${table}</div></div></div>
+  </div></div>`;
+}
+
 const app = await loadPluginApp(() => import("./app"));
 let mounted: ReturnType<typeof renderSlot>;
 let resize: (targets: { target: Element }[]) => void;
@@ -96,6 +103,15 @@ it("copies only the selected reply table, with Telegram fences and a total", asy
     "```",
   ].join("\n") }]);
   expect(document.querySelectorAll("a")).toHaveLength(3);
+});
+
+it("adds one button to a table in an open Markdown file and copies it", async () => {
+  mount();
+  document.body.innerHTML = file(orders) + `<div data-markdown-preview>${orders}</div>`;
+  await Promise.resolve();
+  expect(document.querySelectorAll("button")).toHaveLength(1);
+  document.querySelector("button")!.click();
+  expect(mounted.inspection.experimental_clipboardWrites[0].text).toContain("Москва│   128│+15%");
 });
 
 it("reads the latest streamed cells and cleans up on unload", async () => {
@@ -221,8 +237,8 @@ const mdTable = "| Name | Orders |\n| --- | ---: |\n| [**A**](https://example.or
 
 // jsdom cannot dispatch trusted clipboard events. Feed the registered
 // listener the two formats bb has already written by the bubble phase.
-function mountCopy(format = "standard", enabled = true) {
-  document.body.innerHTML = reply(orders);
+function mountCopy(format = "standard", enabled = true, html = reply(orders)) {
+  document.body.innerHTML = html;
   const listeners = vi.spyOn(window, "addEventListener");
   mount(true, format, enabled);
   const listener = listeners.mock.calls.find(([type]) => type === "copy")?.[1];
@@ -247,6 +263,12 @@ it("rewrites the copy event synchronously and removes the original rich table", 
   expect([...data]).toEqual([["text/plain", ["**Intro**", grid, "Middle", grid, "End"].join("\n\n")]]);
   expect(mounted.inspection.experimental_clipboardWrites).toEqual([]);
   expect(app.messageActions).toHaveLength(0);
+});
+
+it("formats a selection copied from an open Markdown file", () => {
+  const data = mountCopy("standard", true, file(orders))(`Intro\n\n${mdTable}`);
+  expect([...data.keys()]).toEqual(["text/plain"]);
+  expect(data.get("text/plain")).toContain("Intro\n\n```\nName │Orders");
 });
 
 it("leaves ordinary text, literal code examples and other parts of bb alone", () => {

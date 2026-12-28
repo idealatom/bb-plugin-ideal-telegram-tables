@@ -1,3 +1,8 @@
+/* Keep the button with its table as the pane scrolls. */
+[data-wide-block]:has(.bb-telegram-table-copy) {
+  position: relative;
+}
+
 .bb-telegram-table-copy {
   position: absolute;
   z-index: 2;

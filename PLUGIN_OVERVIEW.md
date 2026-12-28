@@ -1,4 +1,4 @@
-Select part of an assistant reply, press **⌘C** or **Ctrl+C** and paste into Telegram. You can include several tables and the text between them. Text outside tables keeps its Markdown syntax. Selections without tables copy as usual.
+Select part of an assistant reply or of a Markdown file open in the side panel, press **⌘C** or **Ctrl+C** and paste into Telegram. You can include several tables and the text between them. Text outside tables keeps its Markdown syntax. Selections without tables copy as usual.
 
 **Format tables on copy** is on by default. It applies wherever you paste. Turn it off in **Telegram Tables → Settings** to keep bb's original clipboard formats. You can still hover over a table and click **Copy to Telegram** beside the header on the right. In narrow panes the button appears above the table.
 

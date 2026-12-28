@@ -7,8 +7,9 @@ import { readTable, selectionParts, telegramTable } from "./format";
 import type { rpcContract } from "./server";
 import "./app.css";
 
-const reply = '[data-message-column="assistant"] [data-markdown-preview]';
-const selector = reply + " table";
+// Assistant replies and Markdown files open in the side panel.
+const content = ':is([data-message-column="assistant"], [data-file-preview-scroll-container]) [data-markdown-preview]';
+const selector = content + " table";
 const buttonClass = "bb-telegram-table-copy";
 
 // The table may scroll horizontally. Anchor the control to its visible edge.
@@ -67,7 +68,7 @@ function TelegramTables() {
     // when it bubbles to window. Never read the system clipboard.
     function onCopy(event: ClipboardEvent) {
       if (!event.isTrusted || !event.defaultPrevented || !event.clipboardData) return;
-      if (!(event.target instanceof Element) || !event.target.closest(reply)) return;
+      if (!(event.target instanceof Element) || !event.target.closest(content)) return;
       if (!event.clipboardData.getData("text/html").includes("<table")) return;
       void write(event.clipboardData);
     }

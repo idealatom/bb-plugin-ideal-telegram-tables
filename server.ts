@@ -20,7 +20,7 @@ export default function telegramTables(bb: BbPluginApi) {
     autoFormatTables: {
       type: "boolean",
       label: "Format tables on copy",
-      description: "Use the Telegram format when you copy a selection with a table from an assistant reply (⌘C or Ctrl+C).",
+      description: "Use the Telegram format when you copy a selection with a table from an assistant reply or an open Markdown file (⌘C or Ctrl+C).",
       default: true,
     },
     copyFormat: {

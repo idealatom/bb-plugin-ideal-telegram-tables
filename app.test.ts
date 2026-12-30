@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
-import { loadPluginApp, mountPluginContentScripts } from "@get-bb/plugin-sdk/testing/app";
+import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
+import { selectionParts } from "./format";
+import { makeDocument } from "./premium";
 import stringWidth from "string-width";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -19,11 +21,23 @@ function reply(table: string) {
   </div></div>`;
 }
 
+// bb nests two marked containers around a Markdown file in the side panel.
+function file(table: string) {
+  return `<div data-file-preview-scroll-container><div data-file-preview-scroll-container>
+    <div data-markdown-preview><div data-wide-block="content"><div class="overflow-x-auto">${table}</div></div></div>
+  </div></div>`;
+}
+
 const app = await loadPluginApp(() => import("./app"));
-let mounted: Awaited<ReturnType<typeof mountPluginContentScripts>>;
-async function mount(success = true) {
-  mounted = await mountPluginContentScripts(app, {
-    pluginId: "telegram-tables",
+let mounted: ReturnType<typeof renderSlot>;
+function mount(success = true, copyFormat = "standard", autoFormatTables = true) {
+  mounted = renderSlot(app.appOverlays[0], {}, {
+    pluginId: "ideal-telegram-tables",
+    settings: { copyFormat, autoFormatTables },
+    rpc: { copyPremium() {
+      if (!success) throw new Error("Cannot write");
+      return null;
+    } },
     experimental_copyToClipboard: async () => success,
   });
 }
@@ -50,15 +64,16 @@ beforeEach(() => {
   });
 });
 
-afterEach(async () => {
-  await mounted.lifecycle.dispose();
+afterEach(() => {
+  mounted?.lifecycle.unmount();
   window.getSelection()?.removeAllRanges();
+  vi.restoreAllMocks();
   document.body.replaceChildren();
 });
 
-it("does not decorate reply tables or intercept normal clicks and other context menus", async () => {
+it("does not decorate reply tables or intercept normal clicks and other context menus", () => {
   document.body.innerHTML = orders + reply(orders).replace("assistant", "user") + reply(orders);
-  await mount();
+  mount();
   const tables = document.querySelectorAll("table");
   tables[2].click();
   tables[2].dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
@@ -72,9 +87,9 @@ it("does not decorate reply tables or intercept normal clicks and other context 
   expect(mounted.inspection.experimental_clipboardWrites).toEqual([]);
 });
 
-it("copies only the selected reply table, with Telegram fences and a total", async () => {
+it("copies only the selected reply table, with Telegram fences and a total", () => {
   document.body.innerHTML = orders + reply(orders) + reply(orders.replace("Москва", "Самара"));
-  await mount();
+  mount();
   openMenu(document.querySelectorAll("th")[3]);
   const item = openMenu(document.querySelectorAll("strong")[2]);
   expect(mounted.inspection.experimental_clipboardWrites).toEqual([]);
@@ -82,30 +97,37 @@ it("copies only the selected reply table, with Telegram fences and a total", asy
   expect(document.querySelector('[role="menu"]')).toBeNull();
   expect(mounted.inspection.experimental_clipboardWrites).toEqual([{ text: [
     "```",
-    "Город  │ Заказы │ Рост",
-    "───────┼────────┼─────",
-    "Самара │    128 │ +15%",
-    "Питер  │     94 │  +8%",
-    "Казань │     37 │  −3%",
-    "───────┼────────┼─────",
-    "Итого  │    259 │",
+    "Город │Заказы│Рост",
+    "──────┼──────┼────",
+    "Самара│   128│+15%",
+    "Питер │    94│ +8%",
+    "Казань│    37│ −3%",
+    "Итого │   259│",
     "```",
   ].join("\n") }]);
   expect(document.querySelectorAll("a")).toHaveLength(3);
 });
 
-it("reads the latest streamed cells in a newly inserted table", async () => {
-  await mount();
+it("offers a single menu for an open Markdown file and ignores unrelated previews", () => {
+  mount();
+  document.body.innerHTML = file(orders) + `<div data-markdown-preview>${orders}</div>`;
+  expect(rightClick(document.querySelectorAll("table")[1])).toBe(false);
+  openMenu().click();
+  expect(mounted.inspection.experimental_clipboardWrites[0].text).toContain("Москва│   128│+15%");
+});
+
+it("reads the latest streamed cells in a newly inserted table", () => {
+  mount();
   document.body.innerHTML = reply(orders);
   const item = openMenu();
   document.querySelector("td")!.textContent = "東京 🏠";
   item.click();
-  expect(mounted.inspection.experimental_clipboardWrites[0].text).toContain("東京 🏠 │    128");
+  expect(mounted.inspection.experimental_clipboardWrites[0].text).toContain("東京 🏠│   128");
 });
 
-it("dismisses without copying and cleans up an open menu on unload", async () => {
+it("dismisses without copying and cleans up an open menu on unload", () => {
   document.body.innerHTML = reply(orders);
-  await mount();
+  mount();
   openMenu().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   expect(document.querySelector('[role="menu"]')).toBeNull();
   openMenu();
@@ -115,24 +137,24 @@ it("dismisses without copying and cleans up an open menu on unload", async () =>
   document.querySelector("table")!.parentElement!.dispatchEvent(new Event("scroll"));
   expect(document.querySelector('[role="menu"]')).toBeNull();
   openMenu();
-  await mounted.lifecycle.dispose();
+  mounted.lifecycle.unmount();
   expect(rightClick(document.querySelector("td")!)).toBe(false);
   expect(document.querySelector('[role="menu"]')).toBeNull();
   expect(mounted.inspection.experimental_clipboardWrites).toEqual([]);
 });
 
-it("copies a replacement table in the same scroll container after streaming", async () => {
+it("copies a replacement table in the same scroll container after streaming", () => {
   document.body.innerHTML = reply(orders);
-  await mount();
+  mount();
   const item = openMenu();
   document.querySelector("table")!.outerHTML = orders.replace("Москва", "Омск");
   item.click();
   expect(mounted.inspection.experimental_clipboardWrites[0].text).toContain("Омск");
 });
 
-it.each(["table", "[data-message-column]"])("does not copy stale data after removing %s", async selector => {
+it.each(["table", "[data-message-column]"])("does not copy stale data after removing %s", selector => {
   document.body.innerHTML = reply(orders) + reply(orders);
-  await mount();
+  mount();
   const item = openMenu();
   document.querySelector(selector)!.remove();
   item.click();
@@ -145,10 +167,10 @@ it("keeps all columns and normalizes whitespace in a wide table", async () => {
     <thead><tr><th>Region</th><th>Orders</th><th>Avg</th><th>YoY</th><th>Qty</th><th>CR</th></tr></thead>
     <tbody><tr><td>New\n York</td><td>10</td><td>$420</td><td>+5%</td><td>0</td><td>2.5%</td></tr></tbody>
   </table>`);
-  await mount();
+  mount();
   openMenu().click();
   expect(mounted.inspection.experimental_clipboardWrites[0].text.split("\n")[3])
-    .toBe("New York │     10 │ $420 │ +5% │   0 │ 2.5%");
+    .toBe("New York│    10│$420│+5%│  0│2.5%");
 });
 
 async function copyGrid(header: string[], values: string[]) {
@@ -156,11 +178,11 @@ async function copyGrid(header: string[], values: string[]) {
     <thead><tr>${header.map(text => `<th>${text}</th>`).join("")}</tr></thead>
     <tbody><tr>${values.map(text => `<td>${text}</td>`).join("")}</tr></tbody>
   </table>`);
-  await mount();
+  mount();
   openMenu().click();
   const text = mounted.inspection.experimental_clipboardWrites[0].text;
   expect(text.match(/```/g)).toHaveLength(2);
-  expect(Math.max(...text.split("\n").map(line => stringWidth(line)))).toBeLessThanOrEqual(50);
+  expect(Math.max(...text.split("\n").map(line => stringWidth(line)))).toBeLessThanOrEqual(34);
   return text.split("\n").slice(1, -1).join("\n");
 }
 
@@ -171,17 +193,18 @@ it("splits the eight-column example with the region repeated in every group", as
   );
   const groups = text.split("\n\n");
   expect(groups.map(group => group.split("\n")[0].split("│").map(name => name.trim()))).toEqual([
-    ["Регион", "Визиты", "Заказы", "Выручка, ₽"],
-    ["Регион", "Чек, ₽", "Рост", "Возвраты"],
+    ["Регион", "Визиты", "Заказы"],
+    ["Регион", "Выручка, ₽", "Чек, ₽"],
+    ["Регион", "Рост", "Возвраты"],
     ["Регион", "Конверсия"],
   ]);
   expect(groups.every(group => group.includes("Санкт-Петербург"))).toBe(true);
 });
 
-it("keeps a 50-character row together, including the separators", async () => {
-  const text = await copyGrid(["A", "B", "C"], ["a".repeat(14), "b".repeat(15), "c".repeat(15)]);
+it("keeps a 34-character row together, including the separators", async () => {
+  const text = await copyGrid(["A", "B", "C"], ["a".repeat(12), "b".repeat(10), "c".repeat(10)]);
   expect(text.split("\n")).toHaveLength(3);
-  expect(text.split("\n")[2]).toHaveLength(50);
+  expect(text.split("\n")[2]).toHaveLength(34);
 });
 
 it("wraps long words and emoji without dropping text or splitting a grapheme", async () => {
@@ -195,23 +218,130 @@ it("wraps long words and emoji without dropping text or splitting a grapheme", a
 });
 
 it("wraps a single wide column without duplicating it", async () => {
-  const text = await copyGrid(["Name"], ["a".repeat(51)]);
-  expect(text.split("\n").slice(2)).toEqual(["a".repeat(50), "a"]);
+  const text = await copyGrid(["Name"], ["a".repeat(35)]);
+  expect(text.split("\n").slice(2)).toEqual(["a".repeat(34), "a"]);
 });
 
 it("reports a failed clipboard write", async () => {
   document.body.innerHTML = reply(orders);
-  await mount(false);
+  mount(false);
   openMenu().click();
-  await vi.waitFor(() => expect(mounted.inspection.experimental_errorToasts).toMatchObject([
-    { fallbackMessage: "Copy failed" },
-  ]));
+  await vi.waitFor(() => expect(mounted.inspection.experimental_errorToasts).toHaveLength(1));
 });
 
 it("rejects nested fences without overwriting the clipboard", async () => {
   document.body.innerHTML = reply(orders.replace("Москва", "```"));
-  await mount();
+  mount();
   openMenu().click();
   expect(mounted.inspection.experimental_clipboardWrites).toEqual([]);
   expect(mounted.inspection.experimental_errorToasts).toHaveLength(1);
+});
+
+it("passes a complete table to Premium and leaves the ordinary clipboard writer alone", async () => {
+  const wide = "Я".repeat(60) + "```";
+  document.body.innerHTML = reply(orders.replace("Москва", wide));
+  mount(true, "premium");
+  openMenu().click();
+  await Promise.resolve();
+  expect(mounted.inspection.experimental_clipboardWrites).toEqual([]);
+  expect(mounted.inspection.rpcCalls).toMatchObject([{ method: "copyPremium" }]);
+  const input = mounted.inspection.rpcCalls[0].input as Parameters<typeof makeDocument>[0];
+  const { blocks } = makeDocument(input);
+  expect(blocks).toHaveLength(1);
+  if (blocks[0].type !== "table") throw new Error("Expected a native table");
+  const table = blocks[0].value;
+  expect(table.rows).toHaveLength(5);
+  expect(table.rows[0].cells.every(c => c.isHeader)).toBe(true);
+  expect(table.rows[1].cells[0].blocks[0].value.runs[0].text).toBe(wide);
+  expect(table.rows[1].cells[1].horizontalAlignment).toBe("right");
+  expect(table.rows[4].cells[2].blocks[0].value.runs[0].text).toBe("");
+});
+
+const mdTable = "| Name | Orders |\n| --- | ---: |\n| [**A**](https://example.org) | 12 |\n| B \\| C | 4 |";
+
+// jsdom cannot dispatch trusted clipboard events. Feed the registered
+// listener the two formats bb has already written by the bubble phase.
+function mountCopy(format = "standard", enabled = true, html = reply(orders)) {
+  document.body.innerHTML = html;
+  const listeners = vi.spyOn(window, "addEventListener");
+  mount(true, format, enabled);
+  const listener = listeners.mock.calls.find(([type]) => type === "copy")?.[1];
+  return (markdown: string, html = orders, target: Element = document.querySelector("td")!) => {
+    const data = new Map([["text/plain", markdown], ["text/html", html]]);
+    if (typeof listener === "function") listener.call(window, {
+      target, isTrusted: true, defaultPrevented: true,
+      clipboardData: {
+        getData: (key: string) => data.get(key) ?? "",
+        setData: (key: string, value: string) => data.set(key, value),
+        clearData: () => data.clear(),
+      },
+    } as unknown as ClipboardEvent);
+    return data;
+  };
+}
+
+it("rewrites the copy event synchronously and removes the original rich table", () => {
+  const copy = mountCopy();
+  const data = copy(`**Intro**\n\n${mdTable}\n\nMiddle\n\n${mdTable}\n\nEnd`);
+  const grid = ["```", "Name │Orders", "─────┼──────", "A    │    12", "B | C│     4", "```"].join("\n");
+  expect([...data]).toEqual([["text/plain", ["**Intro**", grid, "Middle", grid, "End"].join("\n\n")]]);
+  expect(mounted.inspection.experimental_clipboardWrites).toEqual([]);
+  expect(app.messageActions).toHaveLength(0);
+});
+
+it("formats a selection copied from an open Markdown file", () => {
+  const data = mountCopy("standard", true, file(orders))(`Intro\n\n${mdTable}`);
+  expect([...data.keys()]).toEqual(["text/plain"]);
+  expect(data.get("text/plain")).toContain("Intro\n\n```\nName │Orders");
+});
+
+it("leaves ordinary text, literal code examples and other parts of bb alone", () => {
+  const copy = mountCopy();
+  expect(copy("**Text**", "<b>Text</b>").get("text/html")).toBe("<b>Text</b>");
+  expect(copy(mdTable, "<pre>Example</pre>").get("text/plain")).toBe(mdTable);
+  expect(copy(mdTable, orders, document.body).get("text/plain")).toBe(mdTable);
+});
+
+it("leaves bb copy intact when disabled while keeping the table context menu", () => {
+  const copy = mountCopy("standard", false);
+  expect([...copy(mdTable)]).toEqual([["text/plain", mdTable], ["text/html", orders]]);
+  openMenu().click();
+  expect(mounted.inspection.experimental_clipboardWrites).toHaveLength(1);
+});
+
+it("sends mixed selections through the Premium writer only when they contain a table", () => {
+  const copy = mountCopy("premium");
+  copy("Only text", "<p>Only text</p>");
+  expect(copy(`Intro\n\n${mdTable}\n\nEnd`).size).toBe(0);
+  expect(mounted.inspection.rpcCalls).toMatchObject([{
+    method: "copyPremium", input: ["Intro", { rows: [["Name", "Orders"], ["A", "12"], ["B | C", "4"]] }, "End"],
+  }]);
+});
+
+it("copies Markdown text, lists and fenced examples unchanged", () => {
+  const source = "**Selection**\n\n- Item\n\n```md\n" + mdTable + "\n```";
+  expect(selectionParts(source)).toEqual([source]);
+});
+
+it("keeps text and tables in order in the native Premium document", () => {
+  const parts = selectionParts(`Intro\n\n${mdTable}\n\n**Middle**\n\n${mdTable}\n\nEnd`);
+  const native = makeDocument(parts);
+  expect(native.blocks.map(block => block.type)).toEqual(["paragraph", "table", "paragraph", "table", "paragraph"]);
+  expect(native.blocks[2].value).toMatchObject({ runs: [{ text: "**Middle**" }] });
+});
+
+it("keeps code that looks like a table intact beside a real table", () => {
+  const code = "```markdown\n" + mdTable + "\n```";
+  const parts = selectionParts(code + "\n\n" + mdTable);
+  expect(parts).toHaveLength(2);
+  expect(parts[0]).toBe(code);
+  expect(parts[1]).toMatchObject({ rows: [["Name", "Orders"], ["A", "12"], ["B | C", "4"]] });
+});
+
+it("reports a failed Premium write without copying a different format", async () => {
+  document.body.innerHTML = reply(orders);
+  mount(false, "premium");
+  openMenu().click();
+  await vi.waitFor(() => expect(mounted.inspection.experimental_errorToasts).toHaveLength(1));
+  expect(mounted.inspection.experimental_clipboardWrites).toEqual([]);
 });

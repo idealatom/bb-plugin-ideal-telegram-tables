@@ -1,18 +1,21 @@
+import { useEffect } from "react";
 import {
-  definePluginApp,
-  experimental_copyToClipboard as copy,
-  experimental_showErrorToast as showErrorToast,
+  definePluginApp, experimental_copyToClipboard as copy, experimental_showErrorToast,
+  experimental_usePluginId, useRpc, useSettings,
 } from "@get-bb/plugin-sdk/app";
 import { toast } from "sonner";
-import { telegramTable } from "./format";
+import { readTable, selectionParts, telegramTable } from "./format";
+import type { rpcContract } from "./server";
 import "./app.css";
 
-const tableSelector = '[data-message-column="assistant"] [data-markdown-preview] table';
+// Assistant replies and Markdown files open in the side panel.
+const content = ':is([data-message-column="assistant"], [data-file-preview-scroll-container]) [data-markdown-preview]';
+const selector = content + " table";
 
-function replyTable(event: MouseEvent) {
+function contextTable(event: MouseEvent) {
   const target = event.target;
   if (event.defaultPrevented || !(target instanceof Element)) return;
-  const table = target.closest<HTMLTableElement>(tableSelector);
+  const table = target.closest<HTMLTableElement>(selector);
   if (!table || target.closest("a, button, input, textarea, select, [contenteditable]")) return;
   const selection = window.getSelection();
   if (selection && !selection.isCollapsed && selection.getRangeAt(0).intersectsNode(target)) return;
@@ -68,40 +71,90 @@ function showMenu(event: MouseEvent, pluginId: string, onCopy: () => void) {
   return controller;
 }
 
-export default definePluginApp(app => {
-  app.contentScripts.register({
-    id: "telegram-tables",
-    mount({ signal, pluginId }) {
-      let menu: AbortController | undefined;
+function TelegramTables() {
+  const { values } = useSettings();
+  const format = values?.copyFormat;
+  const autoFormat = values?.autoFormatTables;
+  const rpc = useRpc<typeof rpcContract>();
+  const pluginId = experimental_usePluginId();
 
-      function onContextMenu(event: MouseEvent) {
-        menu?.abort();
-        const table = replyTable(event);
-        if (!table) return;
-        event.preventDefault();
+  useEffect(() => {
+    if (format !== "standard" && format !== "premium") return;
 
-        // bb can replace the table in the same Markdown block while streaming.
-        const block = table.closest("[data-wide-block]");
-        menu = showMenu(event, pluginId, async () => {
-          try {
-            const current = table.isConnected ? table : block?.querySelector("table");
-            if (!current?.isConnected || !current.matches(tableSelector)) {
-              throw new Error("The table is no longer available.");
-            }
-            const ok = await copy({ text: telegramTable(current) });
-            if (!ok) throw new Error("Could not write to the clipboard.");
-            if (!signal.aborted) toast.success("Table copied for Telegram");
-          } catch (error) {
-            if (!signal.aborted) showErrorToast({ error, fallbackMessage: "Copy failed" });
+    let disposed = false;
+    let menu: AbortController | undefined;
+
+    async function write(source: HTMLTableElement | DataTransfer) {
+      try {
+        const fromTable = source instanceof HTMLTableElement;
+        const parts = fromTable ? [readTable(source)] : selectionParts(source.getData("text/plain"));
+        if (!parts.some(part => typeof part !== "string")) return false;
+        if (format === "premium") {
+          if (!["127.0.0.1", "localhost", "[::1]"].includes(location.hostname)) {
+            throw new Error("Premium requires bb running locally on this Mac.");
           }
-        });
+          if (!fromTable) source.clearData();
+          await rpc.call("copyPremium", parts);
+        } else {
+          const text = parts.map(part => typeof part === "string" ? part : telegramTable(part)).join("\n\n");
+          if (fromTable) {
+            if (!await copy({ text })) throw new Error("Could not write to the clipboard.");
+          } else {
+            // A copy event is writable only synchronously. Drop the original
+            // HTML so rich-text clients don't paste the unformatted table.
+            source.clearData();
+            source.setData("text/plain", text);
+          }
+        }
+        return true;
+      } catch (error) {
+        if (!disposed) experimental_showErrorToast({ error, fallbackMessage: "Could not copy to the clipboard" });
+        return false;
       }
+    }
 
-      document.addEventListener("contextmenu", onContextMenu);
-      return () => {
-        document.removeEventListener("contextmenu", onContextMenu);
-        menu?.abort();
-      };
-    },
-  });
+    // bb has already put the selected Markdown and HTML into the event
+    // when it bubbles to window. Never read the system clipboard.
+    function onCopy(event: ClipboardEvent) {
+      if (!event.isTrusted || !event.defaultPrevented || !event.clipboardData) return;
+      if (!(event.target instanceof Element) || !event.target.closest(content)) return;
+      if (!event.clipboardData.getData("text/html").includes("<table")) return;
+      void write(event.clipboardData);
+    }
+
+    function onContextMenu(event: MouseEvent) {
+      menu?.abort();
+      const table = contextTable(event);
+      if (!table) return;
+      event.preventDefault();
+
+      // bb can replace the table in the same Markdown block while streaming.
+      const block = table.closest("[data-wide-block]");
+      menu = showMenu(event, pluginId, async () => {
+        const current = table.isConnected ? table : block?.querySelector("table");
+        if (!current?.isConnected || !current.matches(selector)) {
+          experimental_showErrorToast({
+            error: new Error("The table is no longer available."),
+            fallbackMessage: "Could not copy to the clipboard",
+          });
+          return;
+        }
+        if (await write(current) && !disposed) toast.success("Table copied for Telegram");
+      });
+    }
+
+    document.addEventListener("contextmenu", onContextMenu);
+    if (autoFormat) window.addEventListener("copy", onCopy);
+    return () => {
+      disposed = true;
+      menu?.abort();
+      document.removeEventListener("contextmenu", onContextMenu);
+      window.removeEventListener("copy", onCopy);
+    };
+  }, [format, autoFormat, pluginId, rpc]);
+  return null;
+}
+
+export default definePluginApp(app => {
+  app.slots.experimental_appOverlay({ id: "ideal-telegram-tables", component: TelegramTables });
 });

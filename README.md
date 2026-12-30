@@ -1,4 +1,4 @@
-# Telegram Tables for bb
+# Ideal Telegram Tables
 
 Select part of an assistant reply, or of a Markdown file open in the side
 panel, and press **⌘C** or **Ctrl+C**. Tables in the selection are formatted
@@ -9,7 +9,7 @@ into Telegram.
 
 ## Settings
 
-Open **Plugins → Installed plugins → Telegram Tables → Settings**.
+Open **Plugins → Installed plugins → Ideal Telegram Tables → Settings**.
 
 - **Format tables on copy** is on by default. It affects selections with
   tables regardless of where you paste. Switch it off for bb's usual copy.
@@ -69,8 +69,12 @@ representation with tab-separated cells.
 Requires [bb](https://getbb.app/) 0.52 or later. To install directly from this repository, run
 
 ```sh
-bb plugin install https://github.com/idealatom/bb-plugin-telegram-tables
+bb plugin install https://github.com/idealatom/bb-plugin-ideal-telegram-tables
 ```
+
+The plugin used to be called Telegram Tables. If you have it installed, remove it
+first with `bb plugin remove telegram-tables`. It gets no more updates, and its
+settings do not carry over.
 
 For local development, run these commands from the repository root with Node.js 22 and npm.
 
@@ -82,4 +86,4 @@ npm run build
 bb plugin install .
 ```
 
-After edits, run `npm run build` and `bb plugin reload telegram-tables`.
+After edits, run `npm run build` and `bb plugin reload ideal-telegram-tables`.

@@ -33,7 +33,7 @@ let mounted: ReturnType<typeof renderSlot>;
 let resize: (targets: { target: Element }[]) => void;
 function mount(success = true, copyFormat = "standard", autoFormatTables = true) {
   mounted = renderSlot(app.appOverlays[0], {}, {
-    pluginId: "telegram-tables",
+    pluginId: "ideal-telegram-tables",
     settings: { copyFormat, autoFormatTables },
     rpc: { copyPremium() {
       if (!success) throw new Error("Cannot write");

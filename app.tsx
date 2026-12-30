@@ -138,5 +138,5 @@ function TelegramTables() {
 }
 
 export default definePluginApp(app => {
-  app.slots.experimental_appOverlay({ id: "telegram-tables", component: TelegramTables });
+  app.slots.experimental_appOverlay({ id: "ideal-telegram-tables", component: TelegramTables });
 });

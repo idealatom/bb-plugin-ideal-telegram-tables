@@ -1,61 +1,25 @@
-/* Keep the button with its table as the pane scrolls. */
-[data-wide-block]:has(.bb-telegram-table-copy) {
-  position: relative;
+.bb-telegram-table-menu {
+  position: fixed;
+  z-index: 1000;
+  width: max-content;
+  max-width: calc(100vw - 8px);
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  user-select: none;
 }
 
-.bb-telegram-table-copy {
-  position: absolute;
-  z-index: 2;
-  transform: translate(calc(var(--copy-edge) + 8px), -5px);
+.bb-telegram-table-menu button {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 6px;
-  width: max-content;
-  height: 32px;
-  padding: 0 9px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--popover);
-  color: var(--muted-foreground);
-  box-shadow: 0 4px 16px rgb(0 0 0 / 20%);
-  font: 13px/1 system-ui, sans-serif;
-  white-space: nowrap;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  font: 500 13px/18px system-ui, sans-serif;
   cursor: pointer;
-  user-select: none;
-  opacity: 0;
-  pointer-events: none;
-  /* Allow a diagonal move from a lower row, past the reaction controls. */
-  transition: opacity 80ms 120ms, pointer-events 0s 200ms allow-discrete;
 }
 
-.bb-telegram-table-copy[data-above] {
-  transform: translate(calc(var(--copy-edge) - 100%), -100%);
-}
-
-/* Keep the button reachable across the gap beside the header. */
-.bb-telegram-table-copy:not([data-above])::before {
-  content: "";
-  position: absolute;
-  inset: 0 100% 0 -9px;
-}
-
-.bb-telegram-table-copy::after {
-  content: attr(aria-label);
-}
-
-.bb-telegram-table-copy[data-status]::after {
-  content: attr(data-status);
-}
-
-.bb-telegram-table-copy:is(:hover, :focus-visible, :has(+ table:hover)) {
-  opacity: 1;
-  pointer-events: auto;
-  transition: none;
-}
-
-.bb-telegram-table-copy:is(:hover, :focus-visible) {
+.bb-telegram-table-menu button:is(:hover, :focus-visible) {
   background: var(--accent);
-  color: var(--popover-foreground);
-  box-shadow: inset 0 0 0 2px var(--popover), 0 4px 16px rgb(0 0 0 / 20%);
+  color: var(--accent-foreground);
 }

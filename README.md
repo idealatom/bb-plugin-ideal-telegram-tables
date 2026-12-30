@@ -7,6 +7,11 @@ into Telegram.
 
 ![A selection containing a heading, a table and the total in bb](screenshots/selection.png)
 
+To copy just one table, right-click a cell or header and choose **Copy to Telegram**.
+This works in both assistant replies and rendered Markdown files, even when
+automatic formatting is off. Links and selected text keep their usual context
+menus. Press Escape or click outside the menu to dismiss it.
+
 ## Settings
 
 Open **Plugins → Installed plugins → Ideal Telegram Tables → Settings**.
@@ -15,8 +20,7 @@ Open **Plugins → Installed plugins → Ideal Telegram Tables → Settings**.
   tables regardless of where you paste. Switch it off for bb's usual copy.
   Selections without tables are always left alone.
 - **Copy format** applies to regular copying and the **Copy to Telegram**
-  button. Hover over a table to see the button beside its header on the
-  right, or above it in narrow panes. It works even with automatic formatting off.
+  menu command.
 
 ### Standard (default)
 
@@ -52,7 +56,7 @@ representation with tab-separated cells.
 
 ## What gets copied
 
-- The table button reads visible cell labels when clicked. For regular copying,
+- The menu command reads visible cell labels when chosen. For regular copying,
   the plugin uses bb's Markdown and HTML from the current copy event. It formats
   top-level tables and keeps fenced examples intact. It never reads the system clipboard.
 - Standard writes plain text for selections with tables so rich-text apps

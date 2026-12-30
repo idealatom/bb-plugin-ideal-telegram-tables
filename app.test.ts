@@ -30,7 +30,6 @@ function file(table: string) {
 
 const app = await loadPluginApp(() => import("./app"));
 let mounted: ReturnType<typeof renderSlot>;
-let resize: (targets: { target: Element }[]) => void;
 function mount(success = true, copyFormat = "standard", autoFormatTables = true) {
   mounted = renderSlot(app.appOverlays[0], {}, {
     pluginId: "ideal-telegram-tables",
@@ -43,13 +42,23 @@ function mount(success = true, copyFormat = "standard", autoFormatTables = true)
   });
 }
 
+function rightClick(target: Element) {
+  const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 });
+  target.dispatchEvent(event);
+  return event.defaultPrevented;
+}
+
+function openMenu(target: Element = document.querySelector("td")!) {
+  expect(rightClick(target)).toBe(true);
+  const items = document.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]');
+  expect(items).toHaveLength(1);
+  expect(items[0].textContent?.trim()).toBe("Copy to Telegram");
+  expect(document.activeElement).toBe(items[0]);
+  return items[0];
+}
+
 beforeEach(() => {
-  // jsdom has no layout engine. Deliver resize notifications explicitly.
-  vi.stubGlobal("ResizeObserver", class {
-    constructor(callback: typeof resize) { resize = callback; }
-    observe() {}
-    disconnect() {}
-  });
+  // jsdom has no layout engine. These fixtures only have visible text.
   Object.defineProperty(HTMLTableCellElement.prototype, "innerText", {
     configurable: true, get() { return this.textContent; },
   });
@@ -57,41 +66,35 @@ beforeEach(() => {
 
 afterEach(() => {
   mounted?.lifecycle.unmount();
-  vi.unstubAllGlobals();
+  window.getSelection()?.removeAllRanges();
   vi.restoreAllMocks();
   document.body.replaceChildren();
 });
 
-it("keeps the label at the visible right edge as the pane narrows", () => {
-  document.body.innerHTML = reply(orders);
+it("does not decorate reply tables or intercept normal clicks and other context menus", () => {
+  document.body.innerHTML = orders + reply(orders).replace("assistant", "user") + reply(orders);
   mount();
-  const button = document.querySelector("button")!;
-  const table = document.querySelector("table")!;
-  const pane = table.closest("[data-wide-block]")!;
-  const scroller = table.parentElement!;
-  Object.defineProperty(button, "offsetWidth", { value: 149 });
-  Object.defineProperty(scroller, "clientWidth", { get: () => pane.getBoundingClientRect().width });
-  vi.spyOn(table, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 434, 211));
-  const bounds = vi.spyOn(pane, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 680, 211));
-  resize([{ target: table }]);
-  expect(button.ariaLabel).toBe("Copy to Telegram");
-  expect(button.style.getPropertyValue("--copy-edge")).toBe("434px");
-  expect(button.hasAttribute("data-above")).toBe(false);
-  bounds.mockReturnValue(new DOMRect(0, 0, 390, 211));
-  resize([{ target: pane }]);
-  expect(button.style.getPropertyValue("--copy-edge")).toBe("390px");
-  expect(button.hasAttribute("data-above")).toBe(true);
-  expect(button.ariaLabel).toBe("Copy to Telegram");
+  const tables = document.querySelectorAll("table");
+  tables[2].click();
+  tables[2].dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+  expect(rightClick(tables[0])).toBe(false);
+  expect(rightClick(tables[1])).toBe(false);
+  expect(rightClick(tables[2].querySelector("a")!)).toBe(false);
+  const cell = tables[2].querySelector("td")!;
+  window.getSelection()!.selectAllChildren(cell);
+  expect(rightClick(cell)).toBe(false);
+  expect(document.querySelector("button")).toBeNull();
+  expect(mounted.inspection.experimental_clipboardWrites).toEqual([]);
 });
 
-it("copies only the selected reply table, with Telegram fences and a total", async () => {
+it("copies only the selected reply table, with Telegram fences and a total", () => {
   document.body.innerHTML = orders + reply(orders) + reply(orders.replace("Москва", "Самара"));
   mount();
-  const buttons = document.querySelectorAll("button");
-  expect(buttons).toHaveLength(2);
+  openMenu(document.querySelectorAll("th")[3]);
+  const item = openMenu(document.querySelectorAll("strong")[2]);
   expect(mounted.inspection.experimental_clipboardWrites).toEqual([]);
-  buttons[1].click();
-  await Promise.resolve();
+  item.click();
+  expect(document.querySelector('[role="menu"]')).toBeNull();
   expect(mounted.inspection.experimental_clipboardWrites).toEqual([{ text: [
     "```",
     "Город │Заказы│Рост",
@@ -105,36 +108,58 @@ it("copies only the selected reply table, with Telegram fences and a total", asy
   expect(document.querySelectorAll("a")).toHaveLength(3);
 });
 
-it("adds one button to a table in an open Markdown file and copies it", async () => {
+it("offers a single menu for an open Markdown file and ignores unrelated previews", () => {
   mount();
   document.body.innerHTML = file(orders) + `<div data-markdown-preview>${orders}</div>`;
-  await Promise.resolve();
-  expect(document.querySelectorAll("button")).toHaveLength(1);
-  document.querySelector("button")!.click();
+  expect(rightClick(document.querySelectorAll("table")[1])).toBe(false);
+  openMenu().click();
   expect(mounted.inspection.experimental_clipboardWrites[0].text).toContain("Москва│   128│+15%");
 });
 
-it("reads the latest streamed cells and cleans up on unload", async () => {
+it("reads the latest streamed cells in a newly inserted table", () => {
   mount();
   document.body.innerHTML = reply(orders);
-  await Promise.resolve();
+  const item = openMenu();
   document.querySelector("td")!.textContent = "東京 🏠";
-  document.querySelector("button")!.click();
+  item.click();
   expect(mounted.inspection.experimental_clipboardWrites[0].text).toContain("東京 🏠│   128");
-  mounted.lifecycle.unmount();
-  document.body.insertAdjacentHTML("beforeend", reply(orders));
-  await Promise.resolve();
-  expect(document.querySelector("button")).toBeNull();
 });
 
-it("copies a replacement table in the same scroll container after streaming", async () => {
+it("dismisses without copying and cleans up an open menu on unload", () => {
   document.body.innerHTML = reply(orders);
   mount();
+  openMenu().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  expect(document.querySelector('[role="menu"]')).toBeNull();
+  openMenu();
+  document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+  expect(document.querySelector('[role="menu"]')).toBeNull();
+  openMenu();
+  document.querySelector("table")!.parentElement!.dispatchEvent(new Event("scroll"));
+  expect(document.querySelector('[role="menu"]')).toBeNull();
+  openMenu();
+  mounted.lifecycle.unmount();
+  expect(rightClick(document.querySelector("td")!)).toBe(false);
+  expect(document.querySelector('[role="menu"]')).toBeNull();
+  expect(mounted.inspection.experimental_clipboardWrites).toEqual([]);
+});
+
+it("copies a replacement table in the same scroll container after streaming", () => {
+  document.body.innerHTML = reply(orders);
+  mount();
+  const item = openMenu();
   document.querySelector("table")!.outerHTML = orders.replace("Москва", "Омск");
-  await Promise.resolve();
-  expect(document.querySelectorAll("button")).toHaveLength(1);
-  document.querySelector("button")!.click();
+  item.click();
   expect(mounted.inspection.experimental_clipboardWrites[0].text).toContain("Омск");
+});
+
+it.each(["table", "[data-message-column]"])("does not copy stale data after removing %s", selector => {
+  document.body.innerHTML = reply(orders) + reply(orders);
+  mount();
+  const item = openMenu();
+  document.querySelector(selector)!.remove();
+  item.click();
+  expect(mounted.inspection.experimental_clipboardWrites).toEqual([]);
+  expect(mounted.inspection.experimental_errorToasts).toHaveLength(1);
 });
 
 it("keeps all columns and normalizes whitespace in a wide table", async () => {
@@ -143,7 +168,7 @@ it("keeps all columns and normalizes whitespace in a wide table", async () => {
     <tbody><tr><td>New\n York</td><td>10</td><td>$420</td><td>+5%</td><td>0</td><td>2.5%</td></tr></tbody>
   </table>`);
   mount();
-  document.querySelector("button")!.click();
+  openMenu().click();
   expect(mounted.inspection.experimental_clipboardWrites[0].text.split("\n")[3])
     .toBe("New York│    10│$420│+5%│  0│2.5%");
 });
@@ -154,7 +179,7 @@ async function copyGrid(header: string[], values: string[]) {
     <tbody><tr>${values.map(text => `<td>${text}</td>`).join("")}</tr></tbody>
   </table>`);
   mount();
-  document.querySelector("button")!.click();
+  openMenu().click();
   const text = mounted.inspection.experimental_clipboardWrites[0].text;
   expect(text.match(/```/g)).toHaveLength(2);
   expect(Math.max(...text.split("\n").map(line => stringWidth(line)))).toBeLessThanOrEqual(34);
@@ -200,24 +225,23 @@ it("wraps a single wide column without duplicating it", async () => {
 it("reports a failed clipboard write", async () => {
   document.body.innerHTML = reply(orders);
   mount(false);
-  const button = document.querySelector("button")!;
-  button.click();
-  await new Promise(resolve => setTimeout(resolve, 0));
-  expect(button.dataset.status).toBe("Copy failed");
+  openMenu().click();
+  await vi.waitFor(() => expect(mounted.inspection.experimental_errorToasts).toHaveLength(1));
 });
 
 it("rejects nested fences without overwriting the clipboard", async () => {
   document.body.innerHTML = reply(orders.replace("Москва", "```"));
   mount();
-  document.querySelector("button")!.click();
+  openMenu().click();
   expect(mounted.inspection.experimental_clipboardWrites).toEqual([]);
+  expect(mounted.inspection.experimental_errorToasts).toHaveLength(1);
 });
 
 it("passes a complete table to Premium and leaves the ordinary clipboard writer alone", async () => {
   const wide = "Я".repeat(60) + "```";
   document.body.innerHTML = reply(orders.replace("Москва", wide));
   mount(true, "premium");
-  document.querySelector("button")!.click();
+  openMenu().click();
   await Promise.resolve();
   expect(mounted.inspection.experimental_clipboardWrites).toEqual([]);
   expect(mounted.inspection.rpcCalls).toMatchObject([{ method: "copyPremium" }]);
@@ -278,10 +302,10 @@ it("leaves ordinary text, literal code examples and other parts of bb alone", ()
   expect(copy(mdTable, orders, document.body).get("text/plain")).toBe(mdTable);
 });
 
-it("leaves bb copy intact when disabled while keeping the table button", () => {
+it("leaves bb copy intact when disabled while keeping the table context menu", () => {
   const copy = mountCopy("standard", false);
   expect([...copy(mdTable)]).toEqual([["text/plain", mdTable], ["text/html", orders]]);
-  document.querySelector("button")!.click();
+  openMenu().click();
   expect(mounted.inspection.experimental_clipboardWrites).toHaveLength(1);
 });
 
@@ -317,10 +341,7 @@ it("keeps code that looks like a table intact beside a real table", () => {
 it("reports a failed Premium write without copying a different format", async () => {
   document.body.innerHTML = reply(orders);
   mount(false, "premium");
-  const button = document.querySelector("button")!;
-  button.click();
-  await new Promise(resolve => setTimeout(resolve, 0));
-  expect(button.dataset.status).toBe("Copy failed");
-  expect(mounted.inspection.experimental_errorToasts).toHaveLength(1);
+  openMenu().click();
+  await vi.waitFor(() => expect(mounted.inspection.experimental_errorToasts).toHaveLength(1));
   expect(mounted.inspection.experimental_clipboardWrites).toEqual([]);
 });

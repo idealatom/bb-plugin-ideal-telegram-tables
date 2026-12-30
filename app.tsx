@@ -3,6 +3,7 @@ import {
   definePluginApp, experimental_copyToClipboard as copy, experimental_showErrorToast,
   experimental_usePluginId, useRpc, useSettings,
 } from "@get-bb/plugin-sdk/app";
+import { toast } from "sonner";
 import { readTable, selectionParts, telegramTable } from "./format";
 import type { rpcContract } from "./server";
 import "./app.css";
@@ -10,19 +11,64 @@ import "./app.css";
 // Assistant replies and Markdown files open in the side panel.
 const content = ':is([data-message-column="assistant"], [data-file-preview-scroll-container]) [data-markdown-preview]';
 const selector = content + " table";
-const buttonClass = "bb-telegram-table-copy";
 
-// The table may scroll horizontally. Anchor the control to its visible edge.
-function positionButton(table: HTMLTableElement) {
-  const button = table.previousElementSibling;
-  if (!(button instanceof HTMLButtonElement) || !button.classList.contains(buttonClass)) return;
-  const scroller = table.parentElement!;
-  const pane = table.closest("[data-wide-block]") ?? scroller;
-  const edge = Math.min(table.getBoundingClientRect().width, scroller.clientWidth);
-  const available = pane.getBoundingClientRect().right - scroller.getBoundingClientRect().left;
-  const above = edge + 8 + button.offsetWidth > available;
-  button.style.setProperty("--copy-edge", (above ? available : edge) + "px");
-  button.toggleAttribute("data-above", above);
+function contextTable(event: MouseEvent) {
+  const target = event.target;
+  if (event.defaultPrevented || !(target instanceof Element)) return;
+  const table = target.closest<HTMLTableElement>(selector);
+  if (!table || target.closest("a, button, input, textarea, select, [contenteditable]")) return;
+  const selection = window.getSelection();
+  if (selection && !selection.isCollapsed && selection.getRangeAt(0).intersectsNode(target)) return;
+  return table;
+}
+
+function showMenu(event: MouseEvent, pluginId: string, onCopy: () => void) {
+  const menu = document.createElement("div");
+  menu.dataset.bbPlugin = pluginId;
+  menu.className = "bb-telegram-table-menu bg-popover text-popover-foreground shadow-md";
+  menu.setAttribute("role", "menu");
+  menu.setAttribute("aria-label", "Table actions");
+  menu.innerHTML = `
+    <button type="button" role="menuitem">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none"
+           stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+        <path d="M21 3 3 10l7 3 4 8zM10 13 21 3"/>
+      </svg>
+      Copy to Telegram
+    </button>`;
+  const item = menu.querySelector("button")!;
+  const previous = document.activeElement;
+  document.body.append(menu);
+  const margin = 4;
+  const { width, height } = menu.getBoundingClientRect();
+  menu.style.left = Math.max(margin, Math.min(event.clientX + margin, innerWidth - width - margin)) + "px";
+  menu.style.top = Math.max(margin, Math.min(event.clientY + margin, innerHeight - height - margin)) + "px";
+  item.focus({ preventScroll: true });
+
+  const controller = new AbortController();
+  const { signal } = controller;
+  const options = { signal, capture: true };
+  const close = () => controller.abort();
+  signal.addEventListener("abort", () => menu.remove(), { once: true });
+  document.addEventListener("pointerdown", e => {
+    if (!e.composedPath().includes(menu)) close();
+  }, options);
+  document.addEventListener("scroll", close, options);
+  window.addEventListener("resize", close, options);
+  window.addEventListener("blur", close, { signal });
+  item.addEventListener("blur", close, options);
+  item.addEventListener("keydown", e => {
+    if (e.key !== "Escape") return;
+    e.preventDefault();
+    e.stopPropagation();
+    close();
+    if (previous instanceof HTMLElement) previous.focus({ preventScroll: true });
+  }, options);
+  item.addEventListener("click", () => {
+    close();
+    onCopy();
+  }, options);
+  return controller;
 }
 
 function TelegramTables() {
@@ -35,20 +81,23 @@ function TelegramTables() {
   useEffect(() => {
     if (format !== "standard" && format !== "premium") return;
 
+    let disposed = false;
+    let menu: AbortController | undefined;
+
     async function write(source: HTMLTableElement | DataTransfer) {
       try {
-        const fromButton = source instanceof HTMLTableElement;
-        const parts = fromButton ? [readTable(source)] : selectionParts(source.getData("text/plain"));
+        const fromTable = source instanceof HTMLTableElement;
+        const parts = fromTable ? [readTable(source)] : selectionParts(source.getData("text/plain"));
         if (!parts.some(part => typeof part !== "string")) return false;
         if (format === "premium") {
           if (!["127.0.0.1", "localhost", "[::1]"].includes(location.hostname)) {
             throw new Error("Premium requires bb running locally on this Mac.");
           }
-          if (!fromButton) source.clearData();
+          if (!fromTable) source.clearData();
           await rpc.call("copyPremium", parts);
         } else {
           const text = parts.map(part => typeof part === "string" ? part : telegramTable(part)).join("\n\n");
-          if (fromButton) {
+          if (fromTable) {
             if (!await copy({ text })) throw new Error("Could not write to the clipboard.");
           } else {
             // A copy event is writable only synchronously. Drop the original
@@ -59,7 +108,7 @@ function TelegramTables() {
         }
         return true;
       } catch (error) {
-        experimental_showErrorToast({ error, fallbackMessage: "Could not copy to the clipboard" });
+        if (!disposed) experimental_showErrorToast({ error, fallbackMessage: "Could not copy to the clipboard" });
         return false;
       }
     }
@@ -73,65 +122,34 @@ function TelegramTables() {
       void write(event.clipboardData);
     }
 
-    const timers = new Set<number>();
-    const sizes = new ResizeObserver(entries => {
-      for (const { target } of entries) {
-        const table = target instanceof HTMLTableElement ? target : target.querySelector("table");
-        if (table) positionButton(table);
-      }
-    });
-    const observer = new MutationObserver(records => {
-      for (const record of records) {
-        const previous = record.previousSibling;
-        if (previous instanceof HTMLButtonElement && previous.classList.contains(buttonClass)
-            && !(previous.nextElementSibling instanceof HTMLTableElement)) previous.remove();
-        for (const node of record.addedNodes) {
-          if (!(node instanceof Element) || !node.isConnected) continue;
-          if (node.matches(selector)) decorate(node);
-          node.querySelectorAll(selector).forEach(decorate);
-        }
-      }
-    });
+    function onContextMenu(event: MouseEvent) {
+      menu?.abort();
+      const table = contextTable(event);
+      if (!table) return;
+      event.preventDefault();
 
-    function decorate(table: Element) {
-      sizes.observe(table);
-      sizes.observe(table.closest("[data-wide-block]") ?? table.parentElement!);
-      if (table.previousElementSibling?.classList.contains(buttonClass)) return;
-      const button = document.createElement("button");
-      button.dataset.bbPlugin = pluginId;
-      button.className = buttonClass;
-      button.type = "button";
-      button.ariaLabel = "Copy to Telegram";
-      if (format === "premium") button.title = "Copy a native Telegram Premium table";
-      button.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none"
-        stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M21 3 3 10l7 3 4 8zM10 13 21 3"/></svg>`;
-      button.onclick = async () => {
-        const current = button.nextElementSibling;
-        if (!(current instanceof HTMLTableElement) || button.dataset.status) return;
-        button.style.width = button.offsetWidth + "px";
-        button.dataset.status = "Copying…";
-        button.dataset.status = await write(current) ? "Copied!" : "Copy failed";
-        if (!button.isConnected) return;
-        const timer = window.setTimeout(() => {
-          delete button.dataset.status;
-          button.style.removeProperty("width");
-          timers.delete(timer);
-        }, 1600);
-        timers.add(timer);
-      };
-      table.before(button);
+      // bb can replace the table in the same Markdown block while streaming.
+      const block = table.closest("[data-wide-block]");
+      menu = showMenu(event, pluginId, async () => {
+        const current = table.isConnected ? table : block?.querySelector("table");
+        if (!current?.isConnected || !current.matches(selector)) {
+          experimental_showErrorToast({
+            error: new Error("The table is no longer available."),
+            fallbackMessage: "Could not copy to the clipboard",
+          });
+          return;
+        }
+        if (await write(current) && !disposed) toast.success("Table copied for Telegram");
+      });
     }
 
-    document.querySelectorAll(selector).forEach(decorate);
-    observer.observe(document.body, { subtree: true, childList: true });
+    document.addEventListener("contextmenu", onContextMenu);
     if (autoFormat) window.addEventListener("copy", onCopy);
     return () => {
+      disposed = true;
+      menu?.abort();
+      document.removeEventListener("contextmenu", onContextMenu);
       window.removeEventListener("copy", onCopy);
-      sizes.disconnect();
-      observer.disconnect();
-      timers.forEach(timer => window.clearTimeout(timer));
-      document.querySelectorAll("." + buttonClass).forEach(button => button.remove());
     };
   }, [format, autoFormat, pluginId, rpc]);
   return null;
